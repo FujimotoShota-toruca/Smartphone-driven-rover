@@ -17,6 +17,7 @@ class JsonPacketParser {
   // currently needed by the firmware MVP. Keep semantic authorization in the
   // upper layers; this parser is only a bounded firmware-side decoder.
   bool parse(const uint8_t* data, size_t length, RoverPacket& packet) const {
+    lastError_ = "";
     packet = RoverPacket{};
     packet.type = classify(data, length);
     if (packet.type == RoverMessageType::None) {
@@ -93,6 +94,19 @@ class JsonPacketParser {
 
     if (hasStringValue(data, length, "\"mode\"", "manual_pwm")) {
       return parseManualPwm(data, length, packet);
+    }
+    if (hasStringValue(data, length, "\"mode\"", "auto_pwm")) {
+      if (findValueStart(data, length, "\"ttl_ms\"") == nullptr) {
+        lastError_ = "ttl_required";
+        return false;
+      }
+      if (!parseManualPwm(data, length, packet)) return false;
+      packet.cmdVel.autonomousPwm = true;
+      return true;
+    }
+    if (findValueStart(data, length, "\"mode\"") != nullptr) {
+      lastError_ = "unsupported_pwm_mode";
+      return false;
     }
 
     const char* vxStart = findValueStart(data, length, "\"vx\"");

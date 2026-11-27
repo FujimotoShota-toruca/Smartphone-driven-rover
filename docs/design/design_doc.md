@@ -219,6 +219,56 @@ CAM:
   vx = vx_safe or vx_attack
 ```
 
+### 9.1 スマホ内GNCの初期実装
+
+最初の対象はGNSS単一目標誘導と方位保持。センサ取得、位置・方位偏差、制御量、
+左右PWM Duty目標、BLE送信までを `apps/web/src/gnc/` で実行する。
+Pico WはGPIO/PWM波形の生成とローカル安全停止を担当する。
+
+- Navigation: Geolocation APIの位置・精度・取得時刻と、絶対方位のDeviceOrientation。
+  GNSSのheadingは移動方向なので機体方位には転用しない。
+- Guidance: GeographicLibのWGS84逆解で目標までの距離と真北基準方位を計算する。
+  方位偏差は最短回転の `[-180, 180)` degにwrapする。
+- Control: 方位P制御、旋回出力上限、方位差が大きい場合のその場旋回、目標近傍の減速。
+  最終左右PWMは一様スケーリングしてUI指定の上限に収める。
+- スマホの画面背面（端末座標の `-Z`）を機体前方として固定する。画面内の上下・
+  縦横の向きは指定しない。ローバー座標はFRD（X前、Y右、Z下）とする。
+  端末座標は `+X` が画面右端、`+Y` が画面上端、`+Z` が画面表側。
+  重力から上方向 `u_P` を求め、`f_P=(0,0,-1)`、
+  `r_P=normalize(f_P cross u_P)`、`d_P=f_P cross r_P` として
+  端末→ローバー変換の各行を `f_P, r_P, d_P` で定義する。
+- 上下判定には `devicemotion.accelerationIncludingGravity - acceleration` を使う。
+  線形加速度が取得できない端末では重力込み加速度を時定数250 msでローパスする。
+  この値は静止時に上向きの比力であり、物理的な重力の向きとは逆になる。
+  7〜13 m/s2から外れた読み取り、欠測、500 ms超の重力観測断は停止条件とする。
+- 方位はW3Cの `R_earth_from_phone = Rz(alpha) Rx(beta) Ry(gamma)` と、
+  重力で水平化した背面方向から求める。`360-alpha` だけでは上下逆や横向きで
+  誤方位になる。重力だけではヨーは決まらないので、絶対方位は引き続き必須。
+  方位・加速度の観測時刻差は500 ms以内、両者の上方向差は30 deg以内とする。
+  磁北・真北差や背面の取付ヨー誤差は方位補正値で合わせる。
+  安全な傾きの上限45 degは端末のbeta/gammaではなく機体前方の仰俯角に適用する。
+  背面がほぼ鉛直では方位角が不定になるため停止する。
+- PWMチューニングはLv1の左右設定・ボタン割り当てを共有するか、自律専用設定を使うか
+  UIで切り替える。独立設定はLv1のlocalStorageを変更しない。右側の暫定Duty補正は
+  既存のコマンド生成を共用し、最終PWM上限はその後で適用する。
+- 設定は保存するが実行状態は保存しない。モード・パラメータ変更は停止中に行う。
+  接続、Reset E-stop、センサ復帰、ページ再表示によって自律を再開しない。
+- 目標座標は入力と確定を分離する。`Set target` で確定した座標だけを保存・制御に使う。
+  BLE未接続でも事前設定でき、現在地の取り込みも可能。未確定の編集がある間は
+  GNSS制御を開始できず、目標の確定だけでは走行を開始しない。
+- 自律は `cmd_vel` / `payload.mode="auto_pwm"` を150 ms周期、TTL 300 msで送る。
+  Lv1の `manual_pwm` 保持動作とは異なり、自律指令はheartbeat継続中でもTTLで停止する。
+  firmwareが `safety_state.autonomy_ttl=true` を通知することを開始条件とする。
+- 欠測・古い観測・低精度位置・telemetry断・E-stop・heartbeat timeout・送信失敗・
+  300 msを超えた制御周期遅延・画面非表示で停止し、明示的な再開始を要求する。
+  GNSS到達判定は位置精度もgoal radius以下のときだけ行う。
+- 通常走行は既存 `CommandAuthorizationPipeline` を `origin=phone_autonomy` で通す。
+  手動操作、Stop、Neutral、E-stopは自律ループをキャンセルしてから処理する。
+
+参照: [W3C Geolocation](https://www.w3.org/TR/geolocation/)、
+[W3C Device Orientation](https://www.w3.org/TR/orientation-event/)、
+[GeographicLib JavaScript](https://geographiclib.sourceforge.io/html/js/)。
+
 ## 10. ログ・リプレイ
 
 正本ログ:

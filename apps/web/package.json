@@ -12,6 +12,7 @@
   "dependencies": {
     "@smartphone-rover/mission-db": "0.1.0",
     "@smartphone-rover/protocol": "0.1.0",
+    "geographiclib-geodesic": "^2.2.0",
     "vite": "^7.2.7",
     "react": "^19.2.1",
     "react-dom": "^19.2.1"
@@ -21,6 +22,7 @@
     "@types/node": "^24.10.2",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
+    "jsdom": "^26.1.0",
     "typescript": "^5.9.3",
     "vitest": "^4.0.18"
   }

@@ -9,6 +9,15 @@ const schema = {
 };
 
 describe("createCmdVelPacket", () => {
+  it("encodes autonomous PWM separately from persistent Lv1 manual PWM", () => {
+    const packet = createCmdVelPacket({
+      missionId: "engineering_rover_demo", roverId: "rover_01", seq: 1,
+      vx: 0.1, wz: 0, brake: false, mode: "auto_pwm",
+      leftPwm: 0.1, rightPwm: 0.1, ttlMs: 300, schema,
+    });
+    expect(packet.payload).toMatchObject({ mode: "auto_pwm", left_pwm: 0.1, right_pwm: 0.1 });
+    expect(packet.ttl_ms).toBe(300);
+  });
   it("creates a cmd_vel RoverPacket with seq, timestamp, ttl, schema, and payload", () => {
     expect(
       createCmdVelPacket({

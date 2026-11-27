@@ -7,7 +7,7 @@ export interface CreateCmdVelPacketOptions {
   vx: number;
   wz: number;
   brake?: boolean;
-  mode?: "manual_pwm";
+  mode?: "manual_pwm" | "auto_pwm";
   leftPwm?: number;
   rightPwm?: number;
   coast?: boolean;

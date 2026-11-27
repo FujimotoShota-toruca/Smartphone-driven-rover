@@ -3,6 +3,11 @@ import { describe, expect, it } from "vitest";
 import { parseTelemetryMessage } from "../src/telemetry/TelemetryMessage";
 
 describe("parseTelemetryMessage", () => {
+  it("preserves the firmware autonomous TTL capability only when explicitly present", () => {
+    const status = { msg_type: "safety_state", estop: "clear", heartbeat: "ok", cmd: "inactive", safety_stop: true, now_ms: 1 };
+    expect(parseTelemetryMessage(JSON.stringify(status))).not.toHaveProperty("autonomy_ttl");
+    expect(parseTelemetryMessage(JSON.stringify({ ...status, autonomy_ttl: true }))).toHaveProperty("autonomy_ttl", true);
+  });
   it("parses ack telemetry", () => {
     expect(
       parseTelemetryMessage('{"msg_type":"ack","seq":42,"accepted":true,"reason":"handled"}'),

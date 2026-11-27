@@ -78,6 +78,9 @@ void processTransport(RoverTransport& packetTransport, uint32_t nowMs,
       Serial.print(packet.cmdVel.brake ? "true" : "false");
       Serial.print(" coast=");
       Serial.print(packet.cmdVel.coast ? "true" : "false");
+      Serial.print(" pwm_mode=");
+      Serial.print(packet.cmdVel.autonomousPwm ? "auto_pwm" :
+                   (packet.cmdVel.manualPwm ? "manual_pwm" : "cmd_vel"));
       Serial.print(" ttl_ms=");
       Serial.print(packet.cmdVel.ttlMs);
       Serial.print(" left=");
@@ -114,7 +117,7 @@ bool safetyStopRequired(uint32_t nowMs) {
   if (!hasActiveCmdVel) {
     return true;
   }
-  if (activeCmdVel.manualPwm) {
+  if (activeCmdVel.holdsOutput()) {
     return false;
   }
   return commandTtlGuard.isExpired(activeCmdReceivedAtMs, activeCmdVel.ttlMs,
@@ -149,7 +152,7 @@ void applyActiveCommand() {
 
 void printStatus(uint32_t nowMs, bool safetyStop) {
   const bool ttlExpired =
-      hasActiveCmdVel && !activeCmdVel.manualPwm &&
+      hasActiveCmdVel && !activeCmdVel.holdsOutput() &&
       commandTtlGuard.isExpired(activeCmdReceivedAtMs, activeCmdVel.ttlMs,
                                 nowMs);
 
@@ -191,7 +194,7 @@ void maybeSendBleSafetyState(uint32_t nowMs, bool safetyStop) {
   }
 
   const bool ttlExpired =
-      hasActiveCmdVel && !activeCmdVel.manualPwm &&
+      hasActiveCmdVel && !activeCmdVel.holdsOutput() &&
       commandTtlGuard.isExpired(activeCmdReceivedAtMs, activeCmdVel.ttlMs,
                                 nowMs);
   const char* cmdState = !hasActiveCmdVel ? "inactive" : (ttlExpired ? "expired" : "active");

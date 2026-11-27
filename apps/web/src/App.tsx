@@ -14,6 +14,9 @@ import type {
 } from "@smartphone-rover/mission-db/types";
 
 import { sendHeartbeatIfIdle } from "./heartbeat/HeartbeatScheduler";
+import { GncPanel } from "./gnc/GncPanel";
+import { usePhoneGnc } from "./gnc/usePhoneGnc";
+import { GNC_TTL_MS, type GncOutput } from "./gnc/types";
 import {
   createManualDriveCommand,
   manualDriveCommands,
@@ -100,6 +103,7 @@ export function App() {
   const transportRef = useRef<RoverTransport>(new MockRoverTransport());
   const heartbeatInFlightRef = useRef(false);
   const seqRef = useRef(1);
+  const gncSeqsRef = useRef(new Set<number>());
   const bluetoothAvailable = useMemo(() => isWebBluetoothAvailable(), []);
   const [transportMode, setTransportMode] = useState<TransportMode>("mock");
   const [missionId, setMissionId] = useState("engineering_rover_demo");
@@ -121,10 +125,26 @@ export function App() {
   );
   const [lastAckReject, setLastAckReject] = useState<AckRejectTelemetry | null>(null);
   const [safetyState, setSafetyState] = useState<SafetyStateTelemetry | null>(null);
+  const [safetyReceivedAtMs, setSafetyReceivedAtMs] = useState<number | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [lastPacket, setLastPacket] = useState<RoverPacket | null>(null);
 
   const pipeline = useMemo(() => new CommandAuthorizationPipeline(), []);
+  const gnc = usePhoneGnc({
+    manualTuning: { leftPwmPercent, rightPwmPercent, buttonAssignments },
+    isConnected: () => transportRef.current.isConnected(),
+    safety: safetyState,
+    telemetryAtMs: safetyReceivedAtMs,
+    sendDrive: sendAutonomousCommand,
+    sendStop: async (reason) => {
+      const sent = await sendAutonomousCommand({
+        command: manualDriveCommands.stop,
+      }, true);
+      appendLog("system", `GNC brake reason=${reason}`);
+      return sent;
+    },
+    onLog: (message) => appendLog("system", message),
+  });
 
   useEffect(() => {
     transportRef.current.setTelemetryHandler?.(handleTelemetryMessage);
@@ -205,7 +225,10 @@ export function App() {
   }
 
   async function connect() {
+    gnc.cancel("connect");
     setActiveManualCommand("none");
+    setSafetyState(null);
+    setSafetyReceivedAtMs(null);
     await transportRef.current.connect();
     setConnected(true);
     setConnectedDeviceName(transportRef.current.getConnectedDeviceName?.() ?? null);
@@ -213,10 +236,14 @@ export function App() {
   }
 
   async function disconnect() {
+    gnc.cancel("disconnect");
     setActiveManualCommand("none");
     await transportRef.current.disconnect();
     setConnected(false);
     setConnectedDeviceName(null);
+    setSafetyState(null);
+    setSafetyReceivedAtMs(null);
+    gncSeqsRef.current.clear();
     heartbeatInFlightRef.current = false;
     setHeartbeatRunning(false);
     appendLog("system", `${transportLabel(transportMode)} disconnected`);
@@ -227,6 +254,7 @@ export function App() {
       return;
     }
 
+    gnc.cancel("transport_changed");
     if (connected) {
       await transportRef.current.disconnect();
       setConnected(false);
@@ -235,6 +263,9 @@ export function App() {
     }
 
     setActiveManualCommand("none");
+    setSafetyState(null);
+    setSafetyReceivedAtMs(null);
+    gncSeqsRef.current.clear();
     transportRef.current =
       mode === "web_bluetooth" ? new WebBluetoothTransport() : new MockRoverTransport();
     transportRef.current.setTelemetryHandler?.(handleTelemetryMessage);
@@ -246,16 +277,23 @@ export function App() {
     try {
       const message = parseTelemetryMessage(messageText);
       if (message.msg_type === "ack" || message.msg_type === "reject") {
+        const autonomous = gncSeqsRef.current.delete(message.seq);
         setLastAckReject(message);
-        appendLog(
-          message.accepted ? "sent" : "rejected",
-          `Pico ${message.msg_type} seq=${message.seq} reason=${message.reason}`,
-        );
+        if (!autonomous || !message.accepted) {
+          appendLog(
+            message.accepted ? "sent" : "rejected",
+            `Pico ${message.msg_type} seq=${message.seq} reason=${message.reason}`,
+          );
+        }
+        if (!message.accepted && autonomous) gnc.cancel(`pico_reject: ${message.reason}`);
         return;
       }
 
       if (message.msg_type === "safety_state") {
         setSafetyState(message);
+        setSafetyReceivedAtMs(Date.now());
+        if (message.estop !== "clear") gnc.cancel("estop_latched");
+        else if (message.heartbeat !== "ok") gnc.cancel("heartbeat_timeout");
       }
     } catch (error) {
       appendLog(
@@ -267,7 +305,12 @@ export function App() {
 
   async function authorizeAndSend(
     packet: RoverPacket,
-    options: { logSent?: boolean; logLabel?: string } = {},
+    options: {
+      logSent?: boolean;
+      logLabel?: string;
+      origin?: "local_phone" | "phone_autonomy";
+      mode?: string;
+    } = {},
   ): Promise<boolean> {
     const result = pipeline.evaluate({
       packet,
@@ -276,8 +319,8 @@ export function App() {
       safetyPolicy,
       currentHashes: schema,
       registry,
-      origin: "local_phone",
-      mode: "MANUAL",
+      origin: options.origin ?? "local_phone",
+      mode: options.mode ?? "MANUAL",
     });
 
     if (!result.authorized) {
@@ -302,6 +345,40 @@ export function App() {
     const seq = seqRef.current;
     seqRef.current += 1;
     return seq;
+  }
+
+  async function sendAutonomousCommand(
+    output: Pick<GncOutput, "command">,
+    stopping = false,
+  ): Promise<void> {
+    const command = output.command;
+    const compat = manualPwmToCompatCmdVel(command);
+    const packet = createCmdVelPacket({
+      missionId,
+      roverId,
+      seq: nextSeq(),
+      vx: compat.vx,
+      wz: compat.wz,
+      mode: "auto_pwm",
+      leftPwm: command.leftPwm,
+      rightPwm: command.rightPwm,
+      brake: command.brake,
+      ttlMs: GNC_TTL_MS,
+      schema,
+    });
+    // Bounded correlation keeps periodic GNC ack out of the operator log.
+    if (gncSeqsRef.current.size >= 128) gncSeqsRef.current.delete(gncSeqsRef.current.values().next().value!);
+    gncSeqsRef.current.add(packet.seq);
+    const sent = await authorizeAndSend(packet, {
+      logSent: false,
+      origin: "phone_autonomy",
+      mode: stopping ? "SAFE_STOP" :
+        (gnc.panelProps.settings.mode === "gnss_guidance" ? "GNSS_GUIDANCE" : "AUTO_ARMED"),
+    });
+    if (!sent) {
+      gncSeqsRef.current.delete(packet.seq);
+      throw new Error("autonomy_command_not_sent");
+    }
   }
 
   async function sendManualPwmCommand(
@@ -338,6 +415,7 @@ export function App() {
   }
 
   function sendEmergencyStop() {
+    gnc.cancel("emergency_stop", false);
     setActiveManualCommand("none");
     void authorizeAndSend(
       createEmergencyStopPacket({
@@ -351,6 +429,7 @@ export function App() {
   }
 
   async function sendResetEstop() {
+    gnc.cancel("reset_estop", false);
     setActiveManualCommand("none");
     const packet = createResetEstopPacket({
       missionId,
@@ -370,14 +449,17 @@ export function App() {
   }
 
   function sendExplicitStop() {
+    gnc.cancel("explicit_stop", false);
     void sendManualPwmCommand(manualDriveCommands.stop, "stop");
   }
 
   function sendNeutralCoast() {
+    gnc.cancel("neutral", false);
     void sendManualPwmCommand(manualDriveCommands.neutral, "neutral");
   }
 
   function sendManualDirection(button: ManualDriveDirection) {
+    gnc.cancel("manual_override", false);
     const direction = buttonAssignments[button];
     void sendManualPwmCommand(
       createManualDriveCommand(direction, leftPwmPercent, rightPwmPercent),
@@ -403,8 +485,7 @@ export function App() {
     <main className="appShell">
       <section className="topBar" aria-label="Rover connection">
         <div>
-          <h1>Lv1 Rover Control</h1>
-          <p>Mock transport / manual command path</p>
+          <h1>Smartphone Rover Control</h1>
         </div>
         <div className={`statusBadge ${connected ? "online" : "offline"}`}>
           {connected ? "Connected" : "Disconnected"}
@@ -597,6 +678,11 @@ export function App() {
           </p>
         </div>
       </section>
+
+      <GncPanel {...gnc.panelProps} onEmergencyStop={sendEmergencyStop} onStart={() => {
+        setActiveManualCommand("none");
+        gnc.panelProps.onStart();
+      }} />
 
       <section className="detailsGrid">
         <div className="panel">

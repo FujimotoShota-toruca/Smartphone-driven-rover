@@ -15,6 +15,7 @@ export interface SafetyStateTelemetry {
   active_mode?: "none" | "drive" | "brake" | "coast";
   left_pwm?: number;
   right_pwm?: number;
+  autonomy_ttl?: boolean;
 }
 
 export type TelemetryMessage = AckRejectTelemetry | SafetyStateTelemetry;
@@ -63,6 +64,7 @@ export function parseTelemetryMessage(text: string): TelemetryMessage {
       ...(isActiveMode(value.active_mode) ? { active_mode: value.active_mode } : {}),
       ...(typeof value.left_pwm === "number" ? { left_pwm: value.left_pwm } : {}),
       ...(typeof value.right_pwm === "number" ? { right_pwm: value.right_pwm } : {}),
+      ...(typeof value.autonomy_ttl === "boolean" ? { autonomy_ttl: value.autonomy_ttl } : {}),
     };
   }
 

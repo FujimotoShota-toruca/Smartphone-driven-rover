@@ -134,8 +134,9 @@ select {
 }
 
 .telemetrySummary {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: repeat(2, minmax(160px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px 12px;
   align-self: stretch;
   color: #354758;
@@ -260,6 +261,64 @@ select {
   line-height: 1.4;
 }
 
+.gncSection {
+  padding: 20px 0;
+  border-top: 1px solid #b9c9c1;
+}
+
+.gncHeader {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  padding: 10px 0;
+  background: #f4f7f8;
+}
+
+.gncHeader h2 { margin: 0 auto 0 0; }
+.gncHeader button { padding: 8px 12px; }
+.gncHeader .gncEstop { background: #c73333; color: #fff; border-color: #ad2525; font-weight: 800; }
+.gncState { font-weight: 700; color: #315c47; }
+.gncState.safe_stop { color: #9c332a; }
+
+.gncSection fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 12px 0 16px;
+  border: 0;
+  border-bottom: 1px solid #d6dde2;
+}
+
+.gncSection legend { padding: 0; font-weight: 700; }
+.gncSection fieldset:disabled { opacity: 0.7; }
+.gncMode { display: flex; gap: 24px; flex-wrap: wrap; }
+.gncMode label, .checkboxLabel { display: flex; align-items: center; gap: 8px; }
+.gncMode input, .checkboxLabel input { width: 18px; min-height: 18px; padding: 0; }
+.gncFields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.gncFields label { font-size: 0.9rem; grid-template-rows: 1fr auto; }
+.gncTarget { display: grid; gap: 12px; }
+.gncTargetCoordinates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.gncTargetActions { display: flex; flex-wrap: wrap; gap: 10px; }
+.gncTargetActions button { padding: 8px 14px; }
+.gncTargetSummary { display: grid; gap: 4px; overflow-wrap: anywhere; color: #315c47; }
+.gncTargetSummary span { color: #8a570b; }
+.gncTuning { display: grid; gap: 14px; }
+.gncLimits { padding-top: 14px; }
+.gncLimits summary { cursor: pointer; }
+.gncReadouts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.gncReadouts div { min-width: 0; }
+.gncReadouts dt { font-size: 0.85rem; color: #4d6270; margin-bottom: 4px; }
+.gncReadouts dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.gncNotice { color: #9c332a; margin: 8px 0; }
+.gncActions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.gncActions button:first-child { background: #d9f0df; border-color: #548b66; }
+.gncActions button:last-child { background: #263444; color: #fff; }
+.telemetrySummary p { min-width: 0; overflow-wrap: anywhere; }
+
 .detailsGrid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -339,4 +398,7 @@ pre {
   .neutralButton {
     min-height: 76px;
   }
+
+  .gncFields, .gncReadouts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .telemetrySummary { grid-template-columns: 1fr; }
 }

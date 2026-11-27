@@ -277,11 +277,11 @@ void BleGattTransport::sendSafetyState(const char* estop, const char* heartbeat,
                                        const char* cmd, bool safetyStop,
                                        uint32_t nowMs, const char* activeMode,
                                        float leftPwm, float rightPwm) {
-  char json[256] = {};
+  char json[288] = {};
   snprintf(json, sizeof(json),
            "{\"msg_type\":\"safety_state\",\"estop\":\"%s\",\"heartbeat\":\"%s\","
            "\"cmd\":\"%s\",\"safety_stop\":%s,\"now_ms\":%lu,"
-           "\"active_mode\":\"%s\",\"left_pwm\":%.3f,\"right_pwm\":%.3f}",
+           "\"active_mode\":\"%s\",\"left_pwm\":%.3f,\"right_pwm\":%.3f,\"autonomy_ttl\":true}",
            estop, heartbeat, cmd, safetyStop ? "true" : "false",
            static_cast<unsigned long>(nowMs), activeMode, leftPwm, rightPwm);
   notifyJson(json, "safety_state");

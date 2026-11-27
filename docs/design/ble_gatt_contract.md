@@ -127,6 +127,21 @@ human-readable diagnostics and should stay short enough for BLE transport.
 - TTL expiry is local firmware safety behavior and does not depend on BLE
   connection state.
 
+## Phone GNC PWM Extension
+
+The current phone GNC implementation sends the existing `cmd_vel` envelope with
+`payload.mode="auto_pwm"`, normalized `left_pwm` / `right_pwm`, `brake`, and
+compatibility `vx` / `wz`. Commands repeat every 150 ms with `ttl_ms=300`.
+Pico W applies autonomous PWM through the same PacketHandler and Motor HAL, but
+does not hold it beyond TTL. The firmware advertises `autonomy_ttl=true` in the
+minimal `safety_state` telemetry; the web app requires that capability before
+autonomous execution. Missing/expired command TTL stops output independently of
+ongoing heartbeat. GPS/heading/navigation/control remain on the phone.
+
+The existing Lv1 `manual_pwm` bench mode intentionally holds its output until a
+replacement command, E-stop, or heartbeat timeout. It must not be used by the
+GNC loop. Neither a reset nor a reconnection resumes GNC automatically.
+
 ## Schema Hash Mismatch
 
 When packet schema hashes do not match the current hashes:

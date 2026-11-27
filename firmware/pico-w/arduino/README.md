@@ -479,6 +479,80 @@ BLE command handling=handled heartbeat
 
 ## Hardware Check Notes
 
+### Phone GNC Bring-up
+
+The web app now has a Phone GNC section for single-target GNSS guidance and
+heading hold. Sensors, navigation errors, feedback control, PWM duty targets,
+and BLE packet generation run on the mounted phone. Pico W generates the actual
+PWM signals and enforces E-stop, heartbeat, and autonomous-command TTL locally.
+This new GNC path has not been checked on real hardware in the Codex environment.
+
+Flash the updated firmware before enabling GNC. It accepts `cmd_vel` with
+`payload.mode="auto_pwm"` and advertises `autonomy_ttl=true` in `safety_state`.
+The web app refuses to start GNC without this capability. Autonomous PWM uses
+the same bounded left/right values as manual PWM, but expires after `ttl_ms`
+even while heartbeat continues. The web loop sends every 150 ms with a 300 ms
+TTL. Existing Lv1 `manual_pwm` continues to hold until an explicit stop or
+heartbeat/E-stop safety stop. No GNC calculations have been added to Pico W.
+
+1. Lift the wheels, flash the BLE-enabled firmware, then open the HTTPS web app
+   in Android Chrome and connect to the matching `#xx-SDRover`.
+2. Check the existing Stop / Neutral / E-stop / Reset E-stop operations first.
+3. Mount the phone with the BACK of the screen facing rover forward (phone
+   `-Z`). The phone may be upright, upside-down, or sideways in that plane.
+   Keep it away from motor/driver magnetic interference.
+4. Press Enable phone sensors and grant location/orientation/motion permissions.
+   Absolute north-referenced orientation is required; relative yaw and GNSS
+   course are not substituted when it is unavailable.
+5. Check position, accuracy, corrected heading, Phone up axis, and Forward
+   elevation. With the phone top edge up, expect `+Y`; bottom edge up gives
+   `-Y`; sideways mounts give `+X` or `-X`. A level rover should read about
+   zero forward elevation in every mounting orientation. Adjust Heading offset
+   for rear-normal alignment and magnetic/true-north difference.
+6. Choose Use Lv1 PWM tuning and button assignments, or uncheck it and adjust
+   the separate GNC sliders/assignments. GNC has its own saved settings under
+   `rover_gnc_settings_v1`; no motion/running state is restored.
+7. Begin with Heading hold and Forward demand 0%. Set a target heading and
+   check the sign of the heading error and resulting turn commands with wheels
+   lifted. Default final PWM limit is 30%; increase deliberately if necessary.
+8. For GNSS target mode, enter one target latitude/longitude in degrees, then
+   press Set target. This can be done before BLE connection and is saved for
+   the next page load. Use current position copies a fresh phone fix into the
+   input fields; Set target is still required. Check the Confirmed target,
+   distance/bearing, Goal radius, Slowdown radius, and location accuracy limits.
+   Unapplied target edits block Start GNC; setting a target never starts drive.
+   GPS arrival is an estimate, not proof of physical contact with the target.
+9. Press Start GNC explicitly. Confirm `auto_pwm` commands repeat and their
+   acceptance appears in telemetry. Periodic GNC ack does not flood Send Log;
+   rejects and state transitions remain visible.
+10. Stop GNC / Brake, manual direction buttons, Stop, Neutral, E-stop, disconnect,
+    and page backgrounding cancel autonomy. Reset E-stop clears the latch only;
+    returning to the page, reconnecting, and fresh sensor data never restart GNC.
+11. While wheels remain lifted, disable sensors or interrupt command writes.
+    Confirm a brake command and/or the 300 ms autonomous TTL stops output, even
+    if heartbeat packets continue. BLE loss still stops via the 1 s watchdog.
+12. Recheck Serial mock `hw`, `ha`, `e`, `r`, and `?` as the fallback workflow.
+
+Sensor freshness, telemetry age, browser visibility, and firmware capability
+are checked before every control write. Faults require a new Start GNC action.
+Phone upside/sideways detection uses the accelerometer-derived up direction;
+absolute yaw still requires the orientation/magnetometer estimate. The full W3C
+Z-X'-Y'' rotation maps the rear-facing normal into the horizontal north/east
+plane; it does not use `360-alpha` as the vehicle heading. Rover axes are
+X forward, Y right, Z down. No manual portrait/upside-down switch is needed.
+
+When available, linear acceleration is subtracted from acceleration including
+gravity. Otherwise a 250 ms low-pass filter estimates up. This fallback cannot
+perfectly separate sustained vehicle acceleration from gravity. Missing motion,
+gravity magnitude outside 7--13 m/s2, motion older than 500 ms, orientation/motion
+timestamp skew above 500 ms, or up-direction disagreement above 30 degrees
+blocks or stops GNC. The 45 degree tilt limit now applies to vehicle FORWARD
+elevation, not phone beta/gamma; an upright phone normally has beta=90 degrees.
+Bench-check all four mounting orientations with wheels lifted before driving.
+Use open outdoor space only after bench validation. Obstacle avoidance, camera
+guidance, encoder/PID speed regulation, persistent GNC flight logs, and complete
+Mission Database integration remain subsequent work.
+
 Arduino IDE hardware bring-up has been checked with the Serial mock firmware and
 was broadly successful. Use Serial Monitor with line ending set to `Newline`.
 Confirmed Serial mock commands:

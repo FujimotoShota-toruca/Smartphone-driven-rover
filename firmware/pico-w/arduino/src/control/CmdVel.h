@@ -13,6 +13,9 @@ struct CmdVel {
   float leftPwm = 0.0f;
   float rightPwm = 0.0f;
   uint32_t ttlMs = 300;
+  bool autonomousPwm = false;
+
+  bool holdsOutput() const { return manualPwm && !autonomousPwm; }
 };
 
 struct MotorCommand {
