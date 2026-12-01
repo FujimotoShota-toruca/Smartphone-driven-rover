@@ -1,5 +1,5 @@
 import { evaluateGuidance } from "./guidance";
-import { GNC_PERIOD_MS, GNC_TTL_MS, stoppedGncOutput, type GncInput, type GncOutput } from "./types";
+import { GNC_PERIOD_MS, GNC_TTL_MS, stoppedGncOutput, type GncExecutionTarget, type GncInput, type GncOutput } from "./types";
 
 interface GncControllerOptions {
   getInput(): GncInput;
@@ -15,6 +15,7 @@ export class GncController {
   #generation = 0;
   #lastTickMs = 0;
   #sendStartedMs = 0;
+  #executionTarget: GncExecutionTarget = "rover";
 
   constructor(private readonly options: GncControllerOptions) {}
 
@@ -24,7 +25,9 @@ export class GncController {
     if (this.#running || this.#sending) return;
     this.#running = true;
     this.#generation++;
-    this.#lastTickMs = this.options.getInput().nowMs;
+    const input = this.options.getInput();
+    this.#executionTarget = input.executionTarget ?? "rover";
+    this.#lastTickMs = input.nowMs;
     this.#timer = setInterval(() => { void this.tick(); }, GNC_PERIOD_MS);
     void this.tick();
   }
@@ -37,7 +40,7 @@ export class GncController {
     this.#timer = null;
     if (!wasRunning) return;
     this.options.onUpdate({ ...stoppedGncOutput, status: "safe_stop", reason });
-    if (wasRunning && sendBrake) {
+    if (sendBrake && this.#executionTarget === "rover") {
       void this.options.sendStop(reason).catch(() => {
         // auto_pwm expires locally even if its final brake write fails.
       });
@@ -48,6 +51,10 @@ export class GncController {
     if (!this.#running) return;
     const generation = this.#generation;
     const input = this.options.getInput();
+    if ((input.executionTarget ?? "rover") !== this.#executionTarget) {
+      this.stop("execution_target_changed");
+      return;
+    }
     const elapsed = input.nowMs - this.#lastTickMs;
     if (elapsed < 0 || elapsed > GNC_TTL_MS) {
       this.stop("control_loop_late");
@@ -57,6 +64,10 @@ export class GncController {
     const output = evaluateGuidance(input);
     if (output.status !== "running") {
       this.stop(output.reason);
+      this.options.onUpdate(output);
+      return;
+    }
+    if (this.#executionTarget === "human") {
       this.options.onUpdate(output);
       return;
     }

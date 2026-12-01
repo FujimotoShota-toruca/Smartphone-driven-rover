@@ -5,7 +5,7 @@ import { GncController } from "./GncController";
 import { evaluateGuidance } from "./guidance";
 import { loadGncSettings, saveGncSettings } from "./gncSettings";
 import { PhoneSensors } from "./PhoneSensors";
-import { stoppedGncOutput, type GncInput, type GncOutput, type GncSettings, type PwmTuning, type SensorSnapshot } from "./types";
+import { stoppedGncOutput, type GncExecutionTarget, type GncInput, type GncOutput, type GncSettings, type PwmTuning, type SensorSnapshot } from "./types";
 
 interface Options {
   manualTuning: PwmTuning;
@@ -19,11 +19,12 @@ interface Options {
 
 export function usePhoneGnc(options: Options) {
   const [settings, setSettings] = useState(loadGncSettings);
+  const [executionTarget, setExecutionTarget] = useState<GncExecutionTarget>("human");
   const [sensors, setSensors] = useState<SensorSnapshot>({ position: null, heading: null, error: null });
   const [sensorsActive, setSensorsActive] = useState(false);
   const [output, setOutput] = useState<GncOutput>(stoppedGncOutput);
-  const liveRef = useRef({ options, settings, sensors });
-  liveRef.current = { options, settings, sensors };
+  const liveRef = useRef({ options, settings, sensors, executionTarget });
+  liveRef.current = { options, settings, sensors, executionTarget };
   const controllerRef = useRef<GncController | null>(null);
   const sensorsRef = useRef<PhoneSensors | null>(null);
   const sensorsGenerationRef = useRef(0);
@@ -32,6 +33,7 @@ export function usePhoneGnc(options: Options) {
   function getInput(): GncInput {
     const live = liveRef.current;
     return {
+      executionTarget: live.executionTarget,
       settings: live.settings,
       tuning: live.settings.shareManualPwm ? live.options.manualTuning : live.settings.independentPwm,
       sensors: live.sensors,
@@ -115,13 +117,24 @@ export function usePhoneGnc(options: Options) {
     saveGncSettings(next);
   }
 
+  function changeExecutionTarget(next: GncExecutionTarget) {
+    if (next === liveRef.current.executionTarget) return;
+    cancel("execution_target_changed");
+    liveRef.current.executionTarget = next;
+    setExecutionTarget(next);
+    setOutput({ ...stoppedGncOutput, reason: "execution_target_changed" });
+  }
+
   const preview = evaluateGuidance(getInput());
   return {
     cancel,
+    isHumanGuidance: executionTarget === "human",
     panelProps: {
+      executionTarget,
+      onExecutionTarget: changeExecutionTarget,
       settings,
       sensors,
-      output: controllerRef.current.isRunning() ? output : { ...preview, status: output.status, reason: output.reason, command: output.command },
+      output: controllerRef.current.isRunning() ? output : { ...preview, status: output.status, reason: output.reason, command: output.command, demand: output.demand },
       running: controllerRef.current.isRunning(),
       sensorsActive,
       startBlockReason: preview.status === "safe_stop" ? preview.reason : null,

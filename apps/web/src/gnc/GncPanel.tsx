@@ -4,9 +4,13 @@ import { manualDriveCommandCodes, manualDriveDirections } from "../manual/manual
 import { validCoordinate } from "./gncSettings";
 import { wrapHeading } from "./guidance";
 import { dominantUpAxis } from "./phoneFrame";
-import type { GncOutput, GncSettings, SensorSnapshot } from "./types";
+import { HumanGuidanceDisplay } from "./HumanGuidanceDisplay";
+import type { GncExecutionTarget, GncOutput, GncSettings, SensorSnapshot } from "./types";
 
 interface Props {
+  executionTarget: GncExecutionTarget;
+  onExecutionTarget(target: GncExecutionTarget): void;
+  roverConnected: boolean;
   settings: GncSettings;
   sensors: SensorSnapshot;
   output: GncOutput;
@@ -76,8 +80,27 @@ export function GncPanel(props: Props) {
         <button type="button" onClick={props.onSensors}>
           {props.sensorsActive ? "Disable sensors" : "Enable phone sensors"}
         </button>
-        <button type="button" className="gncEstop" onClick={props.onEmergencyStop} aria-label="GNC emergency stop">E-stop</button>
+        <button type="button" className="gncEstop" disabled={!props.roverConnected}
+          onClick={props.onEmergencyStop} aria-label="GNC emergency stop">E-stop</button>
       </header>
+
+      <fieldset className="gncMode executionTarget">
+        <legend>Output target</legend>
+        <label><input type="radio" name="execution-target" checked={props.executionTarget === "human"}
+          onChange={() => props.onExecutionTarget("human")} />Human guidance</label>
+        <label><input type="radio" name="execution-target" checked={props.executionTarget === "rover"}
+          onChange={() => props.onExecutionTarget("rover")} />Rover BLE drive</label>
+      </fieldset>
+      {props.executionTarget === "human" && <HumanGuidanceDisplay output={output} />}
+
+      <div className="gncActions">
+        <button type="button" onClick={props.onStart} disabled={props.running || startBlockReason !== null}>
+          {props.executionTarget === "human" ? "Start guidance" : "Start GNC"}
+        </button>
+        <button type="button" onClick={props.onStop} disabled={!props.running}>
+          {props.executionTarget === "human" ? "Stop guidance" : "Stop GNC / Brake"}
+        </button>
+      </div>
 
       <fieldset className="gncMode" disabled={props.running}>
         <legend>Mode</legend>
@@ -189,10 +212,6 @@ export function GncPanel(props: Props) {
       {(sensors.error || sensors.positionError || sensors.headingError) && (
         <p className="gncNotice" role="status">{sensors.error ?? sensors.headingError ?? sensors.positionError}</p>
       )}
-      <div className="gncActions">
-        <button type="button" onClick={props.onStart} disabled={props.running || startBlockReason !== null}>Start GNC</button>
-        <button type="button" onClick={props.onStop} disabled={!props.running}>Stop GNC / Brake</button>
-      </div>
     </section>
   );
 }

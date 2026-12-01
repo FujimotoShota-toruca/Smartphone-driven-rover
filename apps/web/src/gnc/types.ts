@@ -2,6 +2,7 @@ import type { ManualButtonAssignments, ManualPwmCommand } from "../manual/manual
 
 export type GncMode = "gnss_guidance" | "heading_hold";
 export type GncStatus = "idle" | "running" | "goal" | "safe_stop";
+export type GncExecutionTarget = "human" | "rover";
 
 export interface PwmTuning {
   leftPwmPercent: number;
@@ -71,6 +72,7 @@ export interface SensorSnapshot {
 }
 
 export interface GncInput {
+  executionTarget?: GncExecutionTarget;
   settings: GncSettings;
   tuning: PwmTuning;
   sensors: SensorSnapshot;
@@ -90,6 +92,7 @@ export interface GncOutput {
   bearingDeg: number | null;
   headingDeg: number | null;
   headingErrorDeg: number | null;
+  demand: { forward: number; clockwiseTurn: number };
   command: ManualPwmCommand;
 }
 
@@ -106,5 +109,6 @@ export const stoppedGncOutput: GncOutput = {
   bearingDeg: null,
   headingDeg: null,
   headingErrorDeg: null,
+  demand: { forward: 0, clockwiseTurn: 0 },
   command: { leftPwm: 0, rightPwm: 0, brake: true },
 };

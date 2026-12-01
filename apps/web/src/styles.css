@@ -10,6 +10,8 @@
   box-sizing: border-box;
 }
 
+[hidden] { display: none !important; }
+
 body {
   margin: 0;
 }
@@ -86,6 +88,22 @@ h2 {
   display: flex;
   gap: 8px;
 }
+
+.levelTabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin: 16px 0;
+  padding: 4px;
+  border: 1px solid #bac6cc;
+  border-radius: 6px;
+  background: #e5ecef;
+}
+
+.levelTabs button { border-color: transparent; background: transparent; font-weight: 700; }
+.levelTabs button[aria-selected="true"] { background: #fff; border-color: #8c9ea8; }
+.connectionDetails { margin-bottom: 18px; }
+.connectionDetails summary { padding: 8px 0; cursor: pointer; color: #4d6270; }
 
 .identityPanel {
   display: grid;
@@ -315,9 +333,52 @@ select {
 .gncReadouts dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .gncNotice { color: #9c332a; margin: 8px 0; }
 .gncActions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.gncActions { margin: 16px 0; }
 .gncActions button:first-child { background: #d9f0df; border-color: #548b66; }
 .gncActions button:last-child { background: #263444; color: #fff; }
 .telemetrySummary p { min-width: 0; overflow-wrap: anywhere; }
+
+.humanGuidance {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 26px;
+  align-items: center;
+  padding: 22px 0;
+  border-bottom: 1px solid #c7d7cf;
+}
+
+.guidanceCompass {
+  position: relative;
+  width: 220px;
+  aspect-ratio: 1;
+  border: 2px solid #9eadb5;
+  border-radius: 50%;
+  background: #fff;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.compassNorth, .compassSouth { position: absolute; left: 50%; transform: translateX(-50%); }
+.compassNorth { top: 6px; color: #b43434; }
+.compassSouth { bottom: 6px; }
+.compassEast, .compassWest { position: absolute; top: 50%; transform: translateY(-50%); }
+.compassEast { right: 10px; }
+.compassWest { left: 10px; }
+.compassNeedle { position: absolute; inset: 30px; pointer-events: none; }
+.compassNeedle::before { content: ""; position: absolute; left: calc(50% - 2px); top: 9px; width: 4px; height: calc(50% - 9px); background: #253c32; }
+.compassNeedle::after { content: ""; position: absolute; left: calc(50% - 7px); top: 0; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 14px solid #253c32; }
+.targetNeedle { inset: 24px; }
+.targetNeedle::before { width: 8px; left: calc(50% - 4px); background: #4c9e70; }
+.targetNeedle::after { border-bottom-color: #4c9e70; }
+.compassCenter { position: absolute; width: 10px; height: 10px; top: calc(50% - 5px); left: calc(50% - 5px); border-radius: 50%; background: #253c32; }
+.humanInstruction { min-width: 0; }
+.displayOnlyBadge { display: block; color: #315c47; font-size: 0.9rem; font-weight: 700; }
+.humanAction { display: block; margin: 8px 0 16px; font-size: 1.6rem; font-weight: 800; overflow-wrap: anywhere; color: #1f623e; }
+.humanAction.stop, .humanAction.waiting { color: #8b332b; }
+.humanReadouts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0; }
+.humanReadouts div { min-width: 0; }
+.humanReadouts dt { color: #4d6270; font-size: 0.875rem; }
+.humanReadouts dd { margin: 4px 0 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 
 .detailsGrid {
   display: grid;
@@ -401,4 +462,6 @@ pre {
 
   .gncFields, .gncReadouts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .telemetrySummary { grid-template-columns: 1fr; }
+  .humanGuidance { grid-template-columns: 1fr; gap: 18px; }
+  .guidanceCompass { justify-self: center; }
 }

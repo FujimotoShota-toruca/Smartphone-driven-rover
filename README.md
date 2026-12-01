@@ -65,3 +65,13 @@ cd ..\mission-db
 npm.cmd test
 npm.cmd run typecheck
 ```
+
+## Web UI / 人が持って行うGNC検証
+
+Web UIは **Lv1 Manual** と **Lv2 GNC** のタブで切り替えます。
+Lv2の初期出力先は **Human guidance** で、BLE未接続でも方位・距離・
+前進／旋回要求・計算PWMを確認でき、走行指令は送信しません。
+実機へ送信する場合だけ **Rover BLE drive** を明示的に選択します。
+
+端末の持ち方、安全上の制限、確認手順は
+[Web Control / Phone GNC](apps/web/README.md) を参照してください。

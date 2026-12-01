@@ -73,4 +73,22 @@ describe("GncController", () => {
     expect(f.sendDrive).toHaveBeenCalledTimes(sends);
     expect(f.sendStop).not.toHaveBeenCalled();
   });
+
+  it("runs the same guidance in human mode with no drive or brake side effects", async () => {
+    const sendDrive = vi.fn();
+    const sendStop = vi.fn();
+    const onUpdate = vi.fn();
+    const controller = new GncController({
+      getInput: () => ({ ...makeGncInput(Date.now()), executionTarget: "human", connected: false,
+        estop: "unknown", heartbeat: "unknown", telemetryAtMs: null, autonomyTtlSupported: false }),
+      sendDrive, sendStop, onUpdate,
+    });
+    controller.start();
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(onUpdate).toHaveBeenCalledTimes(11);
+    expect(onUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ status: "running" }));
+    controller.stop("operator_stop");
+    expect(sendDrive).not.toHaveBeenCalled();
+    expect(sendStop).not.toHaveBeenCalled();
+  });
 });

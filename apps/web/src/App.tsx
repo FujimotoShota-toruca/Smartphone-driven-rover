@@ -49,6 +49,7 @@ interface LogEntry {
 }
 
 type TransportMode = "mock" | "web_bluetooth";
+type ControlLevel = "lv1" | "lv2";
 
 const schema: MissionDbHashes = {
   core_protocol_hash: "mock-core-v1",
@@ -106,6 +107,7 @@ export function App() {
   const gncSeqsRef = useRef(new Set<number>());
   const bluetoothAvailable = useMemo(() => isWebBluetoothAvailable(), []);
   const [transportMode, setTransportMode] = useState<TransportMode>("mock");
+  const [controlLevel, setControlLevel] = useState<ControlLevel>("lv1");
   const [missionId, setMissionId] = useState("engineering_rover_demo");
   const [roverId, setRoverId] = useState("rover_01");
   const [connected, setConnected] = useState(false);
@@ -285,15 +287,17 @@ export function App() {
             `Pico ${message.msg_type} seq=${message.seq} reason=${message.reason}`,
           );
         }
-        if (!message.accepted && autonomous) gnc.cancel(`pico_reject: ${message.reason}`);
+        if (!message.accepted && autonomous && !gnc.isHumanGuidance) gnc.cancel(`pico_reject: ${message.reason}`);
         return;
       }
 
       if (message.msg_type === "safety_state") {
         setSafetyState(message);
         setSafetyReceivedAtMs(Date.now());
-        if (message.estop !== "clear") gnc.cancel("estop_latched");
-        else if (message.heartbeat !== "ok") gnc.cancel("heartbeat_timeout");
+        if (!gnc.isHumanGuidance) {
+          if (message.estop !== "clear") gnc.cancel("estop_latched");
+          else if (message.heartbeat !== "ok") gnc.cancel("heartbeat_timeout");
+        }
       }
     } catch (error) {
       appendLog(
@@ -479,6 +483,17 @@ export function App() {
     appendLog("system", `${capitalizeDirection(button)} button sends ${capitalizeDirection(direction)}`);
   }
 
+  function changeControlLevel(level: ControlLevel) {
+    if (level === controlLevel) return;
+    gnc.cancel("control_level_changed");
+    if (transportRef.current.isConnected() && !["none", "stop", "neutral"].includes(activeManualCommand)) {
+      void sendManualPwmCommand(manualDriveCommands.stop, "stop");
+      appendLog("system", "manual stop brake reason=control_level_changed");
+    }
+    setActiveManualCommand("none");
+    setControlLevel(level);
+  }
+
   const estopLatched = safetyState?.estop === "latched";
 
   return (
@@ -500,7 +515,27 @@ export function App() {
         </div>
       </section>
 
-      <section className="transportPanel" aria-label="Transport mode">
+      <nav className="levelTabs" role="tablist" aria-label="Control level">
+        {(["lv1", "lv2"] as const).map((level) => (
+          <button key={level} type="button" role="tab" id={`${level}-tab`}
+            aria-selected={controlLevel === level} aria-controls={`${level}-panel`}
+            tabIndex={controlLevel === level ? 0 : -1}
+            onClick={() => changeControlLevel(level)}
+            onKeyDown={(event) => {
+              if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+              event.preventDefault();
+              const next = event.key === "Home" ? "lv1" : event.key === "End" ? "lv2" : level === "lv1" ? "lv2" : "lv1";
+              changeControlLevel(next);
+              document.getElementById(`${next}-tab`)?.focus();
+            }}>
+            {level === "lv1" ? "Lv1 Manual" : "Lv2 GNC"}
+          </button>
+        ))}
+      </nav>
+
+      <details className="connectionDetails" open={controlLevel === "lv1"}>
+        <summary>Connection / Rover telemetry</summary>
+        <section className="transportPanel" aria-label="Transport mode">
         <label>
           Transport
           <select
@@ -569,7 +604,9 @@ export function App() {
           <input value={roverId} onChange={(event) => setRoverId(event.target.value)} />
         </label>
       </section>
+      </details>
 
+      <div id="lv1-panel" role="tabpanel" aria-labelledby="lv1-tab" hidden={controlLevel !== "lv1"}>
       <section className="manualPanel" aria-label="Manual controls">
         <div className="pwmPanel" aria-label="Manual PWM controls">
           <label>
@@ -678,11 +715,14 @@ export function App() {
           </p>
         </div>
       </section>
+      </div>
 
-      <GncPanel {...gnc.panelProps} onEmergencyStop={sendEmergencyStop} onStart={() => {
+      <div id="lv2-panel" role="tabpanel" aria-labelledby="lv2-tab" hidden={controlLevel !== "lv2"}>
+      <GncPanel {...gnc.panelProps} roverConnected={connected} onEmergencyStop={sendEmergencyStop} onStart={() => {
         setActiveManualCommand("none");
         gnc.panelProps.onStart();
       }} />
+      </div>
 
       <section className="detailsGrid">
         <div className="panel">
@@ -701,7 +741,7 @@ export function App() {
         </div>
       </section>
 
-      <details className="assignmentPanel">
+      <details className="assignmentPanel" hidden={controlLevel !== "lv1"}>
         <summary>Command assignment</summary>
         <div className="assignmentGrid" aria-label="Manual button assignments">
           {manualDriveDirections.map((button) => (

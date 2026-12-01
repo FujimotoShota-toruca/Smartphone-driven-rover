@@ -45,12 +45,18 @@ describe("App phone GNC integration", () => {
   });
 
   function button(label: string): HTMLButtonElement {
-    const result = [...container.querySelectorAll("button")].find((node) => node.textContent === label);
+    const result = [...container.querySelectorAll("button")].find((node) => node.textContent?.trim() === label && !node.closest("[hidden]"));
     if (!result) throw new Error(`Missing button ${label}`);
     return result;
   }
 
   async function click(label: string) { await act(async () => button(label).click()); }
+  async function chooseOutput(value: "human" | "rover") {
+    await act(async () => {
+      const inputs = [...container.querySelectorAll<HTMLInputElement>('input[name="execution-target"]')];
+      inputs[value === "human" ? 0 : 1].click();
+    });
+  }
   function numberInput(label: string): HTMLInputElement {
     const node = [...container.querySelectorAll("label")].find((entry) => entry.textContent === label);
     const input = node?.querySelector("input");
@@ -72,10 +78,14 @@ describe("App phone GNC integration", () => {
       now_ms: Date.now(), autonomy_ttl: autonomyTtl,
     })));
   }
-  async function ready() {
+  async function ready(human = false) {
     await act(async () => root.render(<App />));
-    await click("Connect");
-    await state();
+    await click("Lv2 GNC");
+    if (!human) {
+      await chooseOutput("rover");
+      await click("Connect");
+      await state();
+    }
     await click("Enable phone sensors");
     await act(async () => {
       positionCallback({ coords: { latitude: 30, longitude: 130, accuracy: 1 }, timestamp: Date.now() } as GeolocationPosition);
@@ -107,6 +117,7 @@ describe("App phone GNC integration", () => {
   it("sets and restores a target before connecting without sending drive commands", async () => {
     localStorage.setItem(GNC_SETTINGS_KEY, JSON.stringify(defaultGncSettings()));
     await act(async () => root.render(<App />));
+    await click("Lv2 GNC");
     expect(button("Set target").disabled).toBe(true);
     await fillNumber("Target latitude [deg]", "30.001");
     await fillNumber("Target longitude [deg]", "130");
@@ -117,6 +128,7 @@ describe("App phone GNC integration", () => {
     expect(JSON.parse(localStorage.getItem(GNC_SETTINGS_KEY)!)).toMatchObject({ targetLatitude: 30.001, targetLongitude: 130 });
     expect(container.textContent).toContain("Confirmed target: 30.001, 130");
     await act(async () => root.render(<App key="reload" />));
+    await click("Lv2 GNC");
     expect(numberInput("Target latitude [deg]").value).toBe("30.001");
     expect(numberInput("Target longitude [deg]").value).toBe("130");
     expect(drivePackets()).toHaveLength(0);
@@ -168,6 +180,7 @@ describe("App phone GNC integration", () => {
     await click("E-stop");
     const count = drivePackets().length;
     await state("latched");
+    await click("Lv1 Manual");
     await click("Reset E-stop");
     expect(sent().at(-1)?.msg_type).toBe("reset_estop");
     await state("clear");
@@ -216,6 +229,7 @@ describe("App phone GNC integration", () => {
   it("manual direction takes over without subsequent autonomous writes", async () => {
     await ready();
     await click("Start GNC");
+    await click("Lv1 Manual");
     await click("Forward");
     expect(drivePackets().at(-1)?.payload.mode).toBe("manual_pwm");
     const count = drivePackets().length;
@@ -238,5 +252,117 @@ describe("App phone GNC integration", () => {
       await vi.advanceTimersByTimeAsync(300);
     });
     expect(drivePackets()).toHaveLength(count);
+  });
+
+  it("separates Lv1 and Lv2 and defaults to human guidance without connecting or writing", async () => {
+    await act(async () => root.render(<App />));
+    expect(container.querySelector('#lv1-panel')?.hasAttribute("hidden")).toBe(false);
+    expect(container.querySelector('#lv2-panel')?.hasAttribute("hidden")).toBe(true);
+    await ready(true);
+    expect(container.querySelector('#lv1-panel')?.hasAttribute("hidden")).toBe(true);
+    expect(button("Start guidance").disabled).toBe(false);
+    await click("Start guidance");
+    await act(async () => vi.advanceTimersByTimeAsync(300));
+    expect(container.querySelector('[aria-label="Walking instruction"]')?.textContent).toBe("Walk forward");
+    expect(container.textContent).toContain("Display only / No drive writes");
+    expect(sent()).toHaveLength(0);
+    await click("Stop guidance");
+    expect(sent()).toHaveLength(0);
+    expect(button("Start guidance").disabled).toBe(false);
+  });
+
+  it("updates human turn instructions from phone heading and stops on stale sensors without writes", async () => {
+    await ready(true);
+    await click("Start guidance");
+    await act(async () => {
+      window.dispatchEvent(Object.assign(new Event("deviceorientationabsolute"), {
+        alpha: 90, beta: 90, gamma: 0, absolute: true,
+      }));
+      await vi.advanceTimersByTimeAsync(150);
+    });
+    expect(container.querySelector('[aria-label="Walking instruction"]')?.textContent).toBe("Turn right in place");
+    await act(async () => {
+      window.dispatchEvent(Object.assign(new Event("deviceorientationabsolute"), {
+        alpha: 270, beta: 90, gamma: 0, absolute: true,
+      }));
+      await vi.advanceTimersByTimeAsync(150);
+    });
+    expect(container.querySelector('[aria-label="Walking instruction"]')?.textContent).toBe("Turn left in place");
+    await act(async () => vi.advanceTimersByTimeAsync(900));
+    expect(container.querySelector('[aria-label="Walking instruction"]')?.textContent).toContain("Stop");
+    expect(container.textContent).toContain("gravity_unavailable_or_stale");
+    expect(sent()).toHaveLength(0);
+  });
+
+  it("does not automatically drive after human/rover or level changes", async () => {
+    await ready(true);
+    await click("Start guidance");
+    await chooseOutput("rover");
+    await act(async () => vi.advanceTimersByTimeAsync(300));
+    expect(sent()).toHaveLength(0);
+    expect(button("Start GNC").disabled).toBe(true);
+    await chooseOutput("human");
+    await click("Start guidance");
+    await click("Lv1 Manual");
+    await click("Lv2 GNC");
+    await act(async () => vi.advanceTimersByTimeAsync(150));
+    expect(button("Stop guidance").disabled).toBe(true);
+    expect(sent()).toHaveLength(0);
+  });
+
+  it("guides a simulated walk toward a confirmed GNSS target and stops at arrival without BLE", async () => {
+    localStorage.setItem(GNC_SETTINGS_KEY, JSON.stringify(defaultGncSettings()));
+    await ready(true);
+    await fillNumber("Target latitude [deg]", "30.001");
+    await fillNumber("Target longitude [deg]", "130");
+    await click("Set target");
+    await click("Start guidance");
+    expect(container.querySelector('[aria-label="Walking instruction"]')?.textContent).toBe("Walk forward");
+    expect(container.querySelector('[aria-label="Human guidance"]')?.textContent).toContain("N");
+    await act(async () => {
+      positionCallback({ coords: { latitude: 30.001, longitude: 130, accuracy: 1 }, timestamp: Date.now() } as GeolocationPosition);
+      await vi.advanceTimersByTimeAsync(150);
+    });
+    expect(container.querySelector('[aria-label="Walking instruction"]')?.textContent).toBe("Goal reached / Stop");
+    expect(button("Stop guidance").disabled).toBe(true);
+    expect(sent()).toHaveLength(0);
+  });
+
+  it("clears human movement cues on page hiding without writing a brake command", async () => {
+    await ready(true);
+    await click("Start guidance");
+    await act(async () => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(container.querySelector('[aria-label="Walking instruction"]')?.textContent).toContain("Stop");
+    expect(button("Stop guidance").disabled).toBe(true);
+    expect(sent()).toHaveLength(0);
+  });
+
+  it("brakes once when changing a running rover controller to human guidance", async () => {
+    await ready();
+    await click("Start GNC");
+    await chooseOutput("human");
+    expect(drivePackets().at(-1)?.payload.brake).toBe(true);
+    const count = drivePackets().length;
+    await click("Start guidance");
+    await state("latched", false);
+    await act(async () => vi.advanceTimersByTimeAsync(300));
+    expect(button("Stop guidance").disabled).toBe(false);
+    await click("Stop guidance");
+    expect(drivePackets()).toHaveLength(count);
+  });
+
+  it("brakes held Lv1 drive when opening Lv2, but does not resume it on return", async () => {
+    await act(async () => root.render(<App />));
+    await click("Connect");
+    await click("Forward");
+    await click("Lv2 GNC");
+    expect(drivePackets().at(-1)?.payload.brake).toBe(true);
+    const count = drivePackets().length;
+    await click("Lv1 Manual");
+    expect(drivePackets()).toHaveLength(count);
+    expect(container.textContent).toContain("active command=none");
   });
 });

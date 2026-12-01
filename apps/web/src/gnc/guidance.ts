@@ -28,12 +28,14 @@ export function navigationToTarget(lat: number, lon: number, targetLat: number, 
 export function evaluateGuidance(input: GncInput): GncOutput {
   const { settings, sensors, nowMs } = input;
   const deny = (reason: string): GncOutput => ({ ...stoppedGncOutput, status: "safe_stop", reason });
-  if (!input.connected) return deny("disconnected");
   if (!input.visible) return deny("page_hidden");
-  if (!input.autonomyTtlSupported) return deny("firmware_autonomy_ttl_required");
-  if (input.estop !== "clear") return deny("estop_not_clear");
-  if (input.heartbeat !== "ok") return deny("heartbeat_not_ok");
-  if (!fresh(input.telemetryAtMs, nowMs, GNC_TELEMETRY_MAX_AGE_MS)) return deny("telemetry_stale");
+  if (input.executionTarget !== "human") {
+    if (!input.connected) return deny("disconnected");
+    if (!input.autonomyTtlSupported) return deny("firmware_autonomy_ttl_required");
+    if (input.estop !== "clear") return deny("estop_not_clear");
+    if (input.heartbeat !== "ok") return deny("heartbeat_not_ok");
+    if (!fresh(input.telemetryAtMs, nowMs, GNC_TELEMETRY_MAX_AGE_MS)) return deny("telemetry_stale");
+  }
   const invalidSettings = validateGncSettings(settings);
   if (invalidSettings) return deny(invalidSettings);
   if (!validTuning(input.tuning)) return deny("invalid_pwm_tuning");
@@ -84,6 +86,7 @@ export function evaluateGuidance(input: GncInput): GncOutput {
     bearingDeg,
     headingDeg,
     headingErrorDeg: errorDeg,
+    demand: { forward, clockwiseTurn: turn },
     command: mixPwm(forward, turn, input.tuning, settings.maxOutputPercent),
   };
 }
